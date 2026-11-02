@@ -3,8 +3,8 @@ import numpy as np
 import os
 import time
 import math
-import csv
 import psutil
+from metrics import new_session_id, write_summary
 
 # === CONFIGURATION ===
 TEMPLATE_DIR      = "../patterns/circle"
@@ -207,6 +207,10 @@ while True:
         latencies       = []
         cpu_usages      = []
         mem_usages      = []
+        correct_match_scores = []
+        session_id = new_session_id()
+        process = psutil.Process(os.getpid())
+        process.cpu_percent(None)
 
     cap = cv2.VideoCapture(0)
     if not cap.isOpened():
@@ -264,12 +268,14 @@ while True:
         # record stats
         if record and detections:
             total_detects += 1
-            if any(d[4]==selected for d in detections):
+            matching_detections = [d for d in detections if d[4] == selected]
+            if matching_detections:
                 correct_detects += 1
                 total_latency = (time.time()-loop_t)*1000
                 latencies.append(total_latency)
-                cpu_usages.append(psutil.cpu_percent(interval=None))
-                mem_usages.append(psutil.virtual_memory().percent)
+                cpu_usages.append(process.cpu_percent(None))
+                mem_usages.append(process.memory_info().rss)
+                correct_match_scores.append(max(d[5] for d in matching_detections))
 
         # sustained detection
         seen = any(d[4]==selected for d in detections)
@@ -321,24 +327,18 @@ while True:
 
     # write CSV if recording
     if record:
-        filename = "performance.csv"
-        file_exists = os.path.isfile(filename)
-        with open(filename, 'a', newline='') as f:
-            writer = csv.writer(f)
-            if not file_exists:
-                writer.writerow([
-                    "Pattern", "Picture", "Total Frames", "Correct Frames",
-                    "Accuracy", "Avg Latency (ms)", "Avg CPU (%)", "Avg Mem (%)"
-                ])
-            accuracy    = correct_detects/total_detects if total_detects>0 else 0
-            avg_latency = sum(latencies)/len(latencies) if latencies else 0
-            avg_cpu     = sum(cpu_usages)/len(cpu_usages) if cpu_usages else 0
-            avg_mem     = sum(mem_usages)/len(mem_usages) if mem_usages else 0
-            writer.writerow([
-                selected, "",
-                total_detects, correct_detects,
-                accuracy, avg_latency, avg_cpu, avg_mem
-            ])
+        metrics_file = write_summary(
+            session_id=session_id,
+            source="auth",
+            selected_pattern=selected,
+            detected_frames=total_detects,
+            correct_frames=correct_detects,
+            latencies_ms=latencies,
+            cpu_percentages=cpu_usages,
+            memory_bytes=mem_usages,
+            correct_match_scores=correct_match_scores,
+        )
+        print(f"Metrics saved to: {metrics_file}")
 
     if exit_program:
         break

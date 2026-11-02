@@ -4,8 +4,8 @@ import numpy as np
 import os
 import time
 import math
-import csv
 import psutil
+from metrics import new_session_id, write_summary
 
 # === CONFIGURATION ===
 TEMPLATE_DIR      = "patterns/circle"
@@ -170,16 +170,6 @@ if not templates:
     print("No valid templates found! Check TEMPLATE_DIR.")
     exit(1)
 
-# Prepare CSV logging
-csv_file = "data/detection_log.csv"
-new_file = not os.path.exists(csv_file)
-if new_file:
-    os.makedirs(os.path.dirname(csv_file), exist_ok=True)
-    with open(csv_file, 'w', newline='') as f:
-        writer = csv.writer(f)
-        writer.writerow(["Pattern","Picture","Total Frames","Correct Frames",
-                         "Accuracy (%)","Avg Latency (ms)","Avg CPU (%)","Avg Memory (MB)"])
-
 process = psutil.Process(os.getpid())
 process.cpu_percent(None)
 
@@ -199,6 +189,8 @@ while True:
     sum_latency    = 0.0
     sum_cpu        = 0.0
     sum_mem        = 0.0
+    correct_match_scores = []
+    session_id = new_session_id()
 
     cap = cv2.VideoCapture(0)
     if not cap.isOpened():
@@ -250,11 +242,13 @@ while True:
         # update metrics only for frames with detections
         if detections:
             total_frames += 1
-            if any(d[4]==selected for d in detections):
+            matching_detections = [d for d in detections if d[4] == selected]
+            if matching_detections:
                 correct_frames += 1
                 sum_latency += (time.time()-loop_start)*1000
                 sum_cpu     += process.cpu_percent(None)
                 sum_mem     += process.memory_info().rss
+                correct_match_scores.append(max(d[5] for d in matching_detections))
 
         # check auto reset condition
         if total_frames >= 500:
@@ -289,14 +283,19 @@ while True:
 
     # record data for this pattern
     if total_frames > 0:
-        accuracy   = correct_frames/total_frames*100
-        avg_lat    = sum_latency/correct_frames if correct_frames else 0
-        avg_cpu    = sum_cpu/correct_frames if correct_frames else 0
-        avg_mem_mb = (sum_mem/correct_frames)/(1024*1024) if correct_frames else 0
-        with open(csv_file,'a', newline='') as f:
-            writer = csv.writer(f)
-            writer.writerow([selected, "", total_frames, correct_frames,
-                             f"{accuracy:.2f}", f"{avg_lat:.1f}", f"{avg_cpu:.1f}", f"{avg_mem_mb:.2f}"])
+        samples = correct_frames
+        metrics_file = write_summary(
+            session_id=session_id,
+            source="experiment",
+            selected_pattern=selected,
+            detected_frames=total_frames,
+            correct_frames=correct_frames,
+            latencies_ms=[sum_latency / samples] if samples else [],
+            cpu_percentages=[sum_cpu / samples] if samples else [],
+            memory_bytes=[sum_mem / samples] if samples else [],
+            correct_match_scores=correct_match_scores,
+        )
+        print(f"Metrics saved to: {metrics_file}")
 
     if quit_program:
         break

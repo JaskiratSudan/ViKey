@@ -39,3 +39,15 @@
 ```bash
 git clone https://github.com/JaskiratSudan/ViKey.git
 cd scripts
+```
+
+---
+
+## Metrics Export
+
+`scripts/experiments.py` records a summary for each run automatically. `scripts/auth.py`
+offers the same export when you answer `y` to its recording prompt. Both append to
+`data/metrics_summary.csv`, which can be opened directly in Excel or any CSV tool.
+
+Each row includes the UTC timestamp, session ID, selected pattern, detection accuracy,
+average latency, process CPU and memory use, and average/maximum SIFT match score.
