@@ -23,6 +23,18 @@ FIELDS = [
 ]
 
 
+def append_csv_row(path, fields, row):
+    """Append a dictionary row to a CSV, creating its header when needed."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    has_header = path.exists() and path.stat().st_size > 0
+    with path.open("a", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, fieldnames=fields)
+        if not has_header:
+            writer.writeheader()
+        writer.writerow(row)
+
+
 def new_session_id():
     """Return a short identifier suitable for correlating one test run."""
     return uuid4().hex[:12]

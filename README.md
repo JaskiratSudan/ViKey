@@ -51,3 +51,9 @@ offers the same export when you answer `y` to its recording prompt. Both append 
 
 Each row includes the UTC timestamp, session ID, selected pattern, detection accuracy,
 average latency, process CPU and memory use, and average/maximum SIFT match score.
+
+For reproducible per-trial evaluation, use `scripts/experiment_mode.py` and follow
+[`OPERATOR_MANUAL.md`](OPERATOR_MANUAL.md). It writes one row per authentication trial
+to `data/experiment_attempts.csv`, including the final ACCEPT/REJECT decision, unlock
+event, score statistics, and timing. Registration captures are recorded in
+`data/registration_log.csv`.

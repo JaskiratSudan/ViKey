@@ -4,6 +4,8 @@ import imutils
 import numpy as np
 import os
 import random
+import time
+from metrics import append_csv_row, new_session_id
 
 # --------------------------------
 # Configurable Parameters
@@ -103,6 +105,8 @@ def main():
 
     # start pattern counter
     current_pat = get_next_pattern_number()
+    registration_session = new_session_id()
+    capture_number = 0
     print(f"→ Starting with pattern #{current_pat:02d}")
     print("   (Press 'c' to capture, 'n' for next pattern, 'q' to quit.)")
 
@@ -172,6 +176,8 @@ def main():
         key = cv2.waitKey(1) & 0xFF
         if key == ord('c'):
             # capture using current_pat
+            capture_number += 1
+            capture_started = time.perf_counter()
             print(f"\nCapturing pattern #{current_pat:02d}")
             pat_dirs = {}
             for s in SHAPES:
@@ -180,6 +186,8 @@ def main():
                 pat_dirs[s] = sub
 
             counters = {s:1 for s in SHAPES}
+            saved_full_rois = 0
+            saved_crops = 0
             for c in cnts:
                 if cv2.contourArea(c) < CONTOUR_PARAMS['min_area']:
                     continue
@@ -197,6 +205,7 @@ def main():
                     base_fn  = f"{idx:02d}_{letter}"
                     full_fn  = os.path.join(pat_dirs[shape], base_fn + ".png")
                     cv2.imwrite(full_fn, roi_proc)
+                    saved_full_rois += 1
                     print(f"  • Saved full ROI: {full_fn}")
 
                     # random crops
@@ -210,10 +219,21 @@ def main():
                         crop = roi_proc[y_off:y_off+ch, x_off:x_off+cw]
                         crop_fn = os.path.join(pat_dirs[shape], f"{base_fn}_crop{j}.png")
                         cv2.imwrite(crop_fn, crop)
+                        saved_crops += 1
                         print(f"    • Saved crop: {crop_fn}")
 
                     counters[shape] += 1
-            print("Done.")
+            elapsed_ms = (time.perf_counter() - capture_started) * 1000
+            append_csv_row(
+                os.path.join("data", "registration_log.csv"),
+                ["timestamp_utc", "session_id", "capture_number", "pattern_id",
+                 "saved_full_rois", "saved_crops", "capture_latency_ms"],
+                {"timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                 "session_id": registration_session, "capture_number": capture_number,
+                 "pattern_id": f"{current_pat:02d}", "saved_full_rois": saved_full_rois,
+                 "saved_crops": saved_crops, "capture_latency_ms": f"{elapsed_ms:.1f}"},
+            )
+            print(f"Done. Registration event saved ({saved_full_rois} ROI(s), {elapsed_ms:.1f} ms).")
 
         elif key == ord('n'):
             # move to next pattern number
