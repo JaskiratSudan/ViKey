@@ -3,3 +3,4 @@ numpy
 imutils
 psutil
 pyserial
+pillow

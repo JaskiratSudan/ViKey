@@ -28,7 +28,9 @@ Registration is successful only when the expected ROI files are saved. The regis
 
 ## 3. Choose an experiment mode
 
-Run from the `scripts` directory:
+For normal operation, double-click `scripts/experiment_gui.pyw`. This opens the no-console desktop GUI. Select the experiment type, type or select the parameters, and use Start/Stop in the window. The camera preview and trial results appear in the same window.
+
+For debugging, the console version can still be run from the `scripts` directory:
 
 ```powershell
 cd scripts

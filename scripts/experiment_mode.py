@@ -12,7 +12,7 @@ import psutil
 
 from metrics import append_csv_row, new_session_id
 
-TEMPLATE_DIR = "../patterns/circle"
+TEMPLATE_DIR = Path(__file__).resolve().parent.parent / "patterns" / "circle"
 FRAME_WIDTH = 960
 MATCH_THRESHOLD = 5
 RATIO_THRESH = 0.85
@@ -143,7 +143,9 @@ def percentile(values, p):
 
 def run_trial(expected, condition, input_type, temperature, duration_s, study_id, trial_id,
               original_map, templates, *, mode, phase="", light_condition="", distance_cm="",
-              replicate=1, led_mode="off", led_controller=None):
+              replicate=1, led_mode="off", led_controller=None, stop_event=None,
+              preview_queue=None, report=None):
+    report = report or print
     cap = cv2.VideoCapture(0)
     if not cap.isOpened():
         raise RuntimeError("Cannot open webcam")
@@ -162,8 +164,8 @@ def run_trial(expected, condition, input_type, temperature, duration_s, study_id
     led_state = False
     total_frames = candidate_frames = correct_frames = wrong_frames = 0
 
-    print(f"Trial {trial_id}: present {input_type} for {duration_s:.1f}s. Press q to stop early.")
-    while time.perf_counter() - started < duration_s:
+    report(f"Trial {trial_id}: present {input_type} for {duration_s:.1f}s.")
+    while time.perf_counter() - started < duration_s and not (stop_event and stop_event.is_set()):
         loop_started = time.perf_counter()
         ok, frame = cap.read()
         if not ok:
@@ -224,9 +226,12 @@ def run_trial(expected, condition, input_type, temperature, duration_s, study_id
         text = f"{mode} | {expected} | {input_type} | {condition} | {'ACCEPT' if unlocked_at else 'waiting'}"
         cv2.putText(display, text, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 255, 255), 2)
         cv2.putText(display, f"Score {frame_score} / threshold {MATCH_THRESHOLD}", (10, 60), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 255, 255), 2)
-        cv2.imshow("ViKey Experiment Mode", display)
-        if cv2.waitKey(1) & 0xFF == ord("q"):
-            break
+        if preview_queue is not None:
+            preview_queue.put(display.copy())
+        else:
+            cv2.imshow("ViKey Experiment Mode", display)
+            if cv2.waitKey(1) & 0xFF == ord("q"):
+                break
     cap.release()
     cv2.destroyAllWindows()
     if led_controller is not None:
@@ -263,7 +268,8 @@ def run_trial(expected, condition, input_type, temperature, duration_s, study_id
         "memory_mb": f"{process.memory_info().rss / (1024 * 1024):.2f}",
     }
     append_csv_row(Path(__file__).resolve().parent.parent / "data" / "experiment_attempts.csv", ATTEMPT_FIELDS, row)
-    print(f"{trial_id}: {row['decision']} | first correct {row['time_to_first_correct_ms']} ms | unlock {row['time_to_unlock_ms']} ms | max score {row['max_expected_match_score']}")
+    report(f"{trial_id}: {row['decision']} | first correct {row['time_to_first_correct_ms']} ms | unlock {row['time_to_unlock_ms']} ms | max score {row['max_expected_match_score']}")
+    return row
 
 
 def csv_list(prompt, default):
