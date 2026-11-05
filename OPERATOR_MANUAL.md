@@ -26,7 +26,7 @@ Use `c` to capture and `n` to move to the next key. Each capture creates templat
 
 Registration is successful only when the expected ROI files are saved. The registration event is not an authentication trial.
 
-## 3. Run genuine baseline authentication
+## 3. Choose an experiment mode
 
 Run from the `scripts` directory:
 
@@ -35,9 +35,25 @@ cd scripts
 ..\.venv\Scripts\python.exe experiment_mode.py
 ```
 
-Use a unique study ID such as `baseline-2026-11-04`. Select `original`, `genuine`, and the expected pattern ID. Use 10 trials per key, five seconds per trial. Present the same physical key for every trial. Keep camera and tag placement consistent.
+Use a unique study ID such as `baseline-2026-11-04`. The program offers three modes:
 
-Press Enter only when the operator and tag are ready. Do not move the tag during a trial. The program records `ACCEPT` only when the selected pattern remains detected for the configured two-second unlock delay. Otherwise it records `REJECT`.
+- Accuracy grid: repeats every key × light condition × distance combination.
+- Environmental stress: runs a paired `before` and `after` phase for the same keys.
+- Security/replay: repeats genuine, phone, print, wrong-key, and blank inputs.
+
+Each mode asks only for the dimensions relevant to that experiment. Use three replicates for accuracy and stress cells, and ten for security inputs when time allows.
+
+For accuracy, enter light labels such as `low,medium,bright` and distances such as `20,40,60`. The exact values are stored in every row, so the analysis can group by key, light, distance, and replicate.
+
+For environmental stress, the program automatically creates a `before` phase and an `after` phase. Test the same physical key at the same setup in both phases. Record incubator exposure duration separately in the study notes.
+
+For security, `phone-screen`, `paper-print`, `wrong-key`, and `blank` are impostor inputs when the protected expected pattern is selected. The final decision is recorded for every trial.
+
+The optional LED mode can be `off`, `on`, or `auto`. In `auto`, the program logs the mean camera brightness and requests the LED when brightness falls below the configured threshold. To physically drive an LED, set the serial port and use a controller that accepts `ON` and `OFF` newline commands. If no port is supplied, the request is still logged but no hardware is switched.
+
+In the CSV, `mean_best_match_score` and `mean_expected_match_score` summarize candidate-detection frames. The decisive fields are `decision` and `unlock_event`; use those for acceptance, FAR, and FRR rather than frame counts.
+
+Press Enter only when the operator and input are ready. Do not move the input during a trial. The program records `ACCEPT` only when the selected pattern remains detected for the configured two-second unlock delay. Otherwise it records `REJECT`.
 
 ## 4. Run environmental stress tests
 
@@ -56,7 +72,7 @@ For false-accept testing, set the expected pattern to the protected key while pr
 The main files are:
 
 - `data/registration_log.csv`: registration captures
-- `data/experiment_attempts.csv`: one row per authentication trial
+- `data/experiment_attempts.csv`: one row per authentication trial, including key, light, distance, phase, input type, LED state, scores, latency, and decision
 - `data/metrics_summary.csv`: legacy run-level summaries
 
 View attempts in PowerShell:

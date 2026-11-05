@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Repeatable ViKey trials with one CSV row per authentication attempt."""
 
-import csv
 import math
 import os
 import time
@@ -31,14 +30,43 @@ MIN_AREA = 500
 CIRCULARITY_THRESH = 0.7
 
 ATTEMPT_FIELDS = [
-    "timestamp_utc", "study_id", "session_id", "trial_id", "expected_pattern",
-    "condition", "input_type", "temperature_c", "duration_s", "decision",
+    "timestamp_utc", "study_id", "session_id", "trial_id", "mode", "expected_pattern",
+    "condition", "phase", "light_condition", "distance_cm", "input_type", "temperature_c",
+    "replicate", "duration_s", "decision",
     "unlock_event", "total_camera_frames", "candidate_frames", "correct_frames",
     "wrong_pattern_frames", "mean_processing_latency_ms", "p95_processing_latency_ms",
     "time_to_first_correct_ms", "time_to_unlock_ms", "mean_best_match_score",
     "max_best_match_score", "mean_expected_match_score", "max_expected_match_score",
-    "match_threshold", "unlock_delay_s", "cpu_percent", "memory_mb",
+    "match_threshold", "unlock_delay_s", "led_mode", "led_state", "led_available",
+    "led_on_frames", "led_on_fraction", "mean_brightness", "cpu_percent", "memory_mb",
 ]
+
+LED_BRIGHTNESS_THRESHOLD = 45.0
+
+
+class LEDController:
+    """Optional serial LED hook. Adapt set() if the LED uses another protocol."""
+
+    def __init__(self, port="", baud=115200):
+        self.available = False
+        self.serial = None
+        if not port:
+            return
+        try:
+            import serial
+            self.serial = serial.Serial(port, baudrate=baud, timeout=1)
+            self.available = True
+        except Exception as exc:
+            print(f"LED unavailable ({exc}); trials will continue and log the request.")
+
+    def set(self, enabled):
+        if self.serial is not None:
+            self.serial.write(("ON\\n" if enabled else "OFF\\n").encode("ascii"))
+
+    def close(self):
+        self.set(False)
+        if self.serial is not None:
+            self.serial.close()
 
 cv2.setUseOptimized(True)
 cv2.setNumThreads(4)
@@ -113,7 +141,9 @@ def percentile(values, p):
     return float(np.percentile(values, p)) if values else 0.0
 
 
-def run_trial(expected, condition, input_type, temperature, duration_s, study_id, trial_id, original_map, templates):
+def run_trial(expected, condition, input_type, temperature, duration_s, study_id, trial_id,
+              original_map, templates, *, mode, phase="", light_condition="", distance_cm="",
+              replicate=1, led_mode="off", led_controller=None):
     cap = cv2.VideoCapture(0)
     if not cap.isOpened():
         raise RuntimeError("Cannot open webcam")
@@ -127,6 +157,9 @@ def run_trial(expected, condition, input_type, temperature, duration_s, study_id
     processing_ms = []
     best_scores = []
     expected_scores = []
+    brightness_values = []
+    led_on_frames = 0
+    led_state = False
     total_frames = candidate_frames = correct_frames = wrong_frames = 0
 
     print(f"Trial {trial_id}: present {input_type} for {duration_s:.1f}s. Press q to stop early.")
@@ -139,6 +172,14 @@ def run_trial(expected, condition, input_type, temperature, duration_s, study_id
         height, width = frame.shape[:2]
         resized = cv2.resize(frame, (FRAME_WIDTH, int(height * FRAME_WIDTH / width)))
         gray = cv2.cvtColor(resized, cv2.COLOR_BGR2GRAY)
+        brightness = float(gray.mean())
+        brightness_values.append(brightness)
+        led_on = led_mode == "on" or (led_mode == "auto" and brightness < LED_BRIGHTNESS_THRESHOLD)
+        if led_on:
+            led_on_frames += 1
+        if led_controller is not None and led_on != led_state:
+            led_controller.set(led_on)
+            led_state = led_on
         edges = cv2.Canny(cv2.GaussianBlur(gray, (7, 7), 0), 50, 150)
         contours, _ = cv2.findContours(edges, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         frame_pid = None
@@ -180,7 +221,7 @@ def run_trial(expected, condition, input_type, temperature, duration_s, study_id
             unlocked_at = (time.perf_counter() - started) * 1000
         processing_ms.append((time.perf_counter() - loop_started) * 1000)
         display = resized.copy()
-        text = f"Expected {expected} | {input_type} | {condition} | {'ACCEPT' if unlocked_at else 'waiting'}"
+        text = f"{mode} | {expected} | {input_type} | {condition} | {'ACCEPT' if unlocked_at else 'waiting'}"
         cv2.putText(display, text, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 255, 255), 2)
         cv2.putText(display, f"Score {frame_score} / threshold {MATCH_THRESHOLD}", (10, 60), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 255, 255), 2)
         cv2.imshow("ViKey Experiment Mode", display)
@@ -188,12 +229,17 @@ def run_trial(expected, condition, input_type, temperature, duration_s, study_id
             break
     cap.release()
     cv2.destroyAllWindows()
+    if led_controller is not None:
+        led_controller.set(False)
     elapsed = max((time.perf_counter() - started) * 1000, 1.0)
     row = {
         "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "study_id": study_id, "session_id": new_session_id(), "trial_id": trial_id,
+        "mode": mode,
         "expected_pattern": expected, "condition": condition, "input_type": input_type,
-        "temperature_c": temperature, "duration_s": f"{elapsed / 1000:.2f}",
+        "phase": phase, "light_condition": light_condition, "distance_cm": distance_cm,
+        "temperature_c": temperature, "replicate": replicate,
+        "duration_s": f"{elapsed / 1000:.2f}",
         "decision": "ACCEPT" if unlocked_at is not None else "REJECT",
         "unlock_event": int(unlocked_at is not None), "total_camera_frames": total_frames,
         "candidate_frames": candidate_frames, "correct_frames": correct_frames,
@@ -207,6 +253,12 @@ def run_trial(expected, condition, input_type, temperature, duration_s, study_id
         "mean_expected_match_score": f"{np.mean(expected_scores) if expected_scores else 0:.2f}",
         "max_expected_match_score": max(expected_scores, default=0),
         "match_threshold": MATCH_THRESHOLD, "unlock_delay_s": UNLOCK_DELAY,
+        "led_mode": led_mode,
+        "led_state": "on" if led_on_frames == total_frames and total_frames else ("on/off" if led_on_frames else "off"),
+        "led_available": int(led_controller is not None and led_controller.available),
+        "led_on_frames": led_on_frames,
+        "led_on_fraction": f"{led_on_frames / total_frames if total_frames else 0:.3f}",
+        "mean_brightness": f"{np.mean(brightness_values) if brightness_values else 0:.2f}",
         "cpu_percent": f"{process.cpu_percent(None):.1f}",
         "memory_mb": f"{process.memory_info().rss / (1024 * 1024):.2f}",
     }
@@ -214,24 +266,107 @@ def run_trial(expected, condition, input_type, temperature, duration_s, study_id
     print(f"{trial_id}: {row['decision']} | first correct {row['time_to_first_correct_ms']} ms | unlock {row['time_to_unlock_ms']} ms | max score {row['max_expected_match_score']}")
 
 
+def csv_list(prompt, default):
+    value = input(f"{prompt} [{default}]: ").strip()
+    return [item.strip() for item in (value or default).split(",") if item.strip()]
+
+
+def make_led():
+    port = input("LED serial port, blank for logging-only [blank]: ").strip()
+    baud = int(input("LED baud [115200]: ").strip() or "115200")
+    return LEDController(port, baud)
+
+
+def run_accuracy(study_id, original_map, templates):
+    keys = csv_list(f"Pattern IDs {sorted(original_map)}", ",".join(sorted(original_map)))
+    lights = csv_list("Light conditions", "low,medium,bright")
+    distances = csv_list("Distances in cm", "20,40,60")
+    repeats = int(input("Replicates per key-light-distance cell [3]: ").strip() or "3")
+    duration = float(input("Seconds per trial [5]: ").strip() or "5")
+    led_mode = input("LED mode [off/on/auto]: ").strip().lower() or "auto"
+    led = make_led() if led_mode in {"on", "auto"} else LEDController()
+    try:
+        for key in keys:
+            if key not in original_map:
+                print(f"Skipping unavailable pattern {key}")
+                continue
+            for light in lights:
+                for distance in distances:
+                    for replicate in range(1, repeats + 1):
+                        trial = f"{study_id}-accuracy-{key}-{light}-{distance}-{replicate:02d}"
+                        input(f"Ready for {trial}; press Enter to start...")
+                        run_trial(key, f"accuracy-{light}-{distance}cm", "genuine", "", duration,
+                                  study_id, trial, original_map, templates, mode="accuracy",
+                                  light_condition=light, distance_cm=distance, replicate=replicate,
+                                  led_mode=led_mode, led_controller=led)
+    finally:
+        led.close()
+
+
+def run_stress(study_id, original_map, templates):
+    keys = csv_list(f"Pattern IDs {sorted(original_map)}", ",".join(sorted(original_map)))
+    temperature = input("Stress temperature in C: ").strip()
+    repeats = int(input("Replicates per phase and key [3]: ").strip() or "3")
+    duration = float(input("Seconds per trial [5]: ").strip() or "5")
+    led_mode = input("LED mode [off/on/auto]: ").strip().lower() or "auto"
+    led = make_led() if led_mode in {"on", "auto"} else LEDController()
+    try:
+        for phase, condition in (("before", "original"), ("after", f"incubator-{temperature}C")):
+            print(f"--- {phase.upper()} phase ---")
+            for key in keys:
+                if key not in original_map:
+                    continue
+                for replicate in range(1, repeats + 1):
+                    trial = f"{study_id}-stress-{phase}-{key}-{replicate:02d}"
+                    input(f"Ready for {trial}; press Enter to start...")
+                    trial_temperature = temperature if phase == "after" else ""
+                    run_trial(key, condition, "genuine", trial_temperature, duration, study_id, trial,
+                              original_map, templates, mode="environmental", phase=phase,
+                              replicate=replicate, led_mode=led_mode, led_controller=led)
+    finally:
+        led.close()
+
+
+def run_security(study_id, original_map, templates):
+    key = input(f"Protected pattern ID {sorted(original_map)}: ").strip()
+    if key not in original_map:
+        raise SystemExit("Protected pattern is not available in patterns/circle.")
+    inputs = csv_list("Input types", "genuine,phone-screen,paper-print,wrong-key,blank")
+    repeats = int(input("Replicates per input type [10]: ").strip() or "10")
+    duration = float(input("Seconds per trial [5]: ").strip() or "5")
+    led_mode = input("LED mode [off/on/auto]: ").strip().lower() or "auto"
+    led = make_led() if led_mode in {"on", "auto"} else LEDController()
+    try:
+        for input_type in inputs:
+            for replicate in range(1, repeats + 1):
+                trial = f"{study_id}-security-{input_type}-{replicate:02d}"
+                input(f"Ready for {trial}; press Enter to start...")
+                run_trial(key, f"security-{input_type}", input_type, "", duration, study_id, trial,
+                          original_map, templates, mode="security", phase="", replicate=replicate,
+                          led_mode=led_mode, led_controller=led)
+    finally:
+        led.close()
+
+
 def main():
     original_map, templates = load_templates()
     if not templates:
         raise SystemExit("No templates found. Run registration first.")
-    print("ViKey experiment mode. One CSV row will be written per trial.")
+    print("ViKey Experiment Mode")
+    print("1. Accuracy grid: key x light x distance x replicates")
+    print("2. Environmental stress: before versus after incubator exposure")
+    print("3. Security/replay: genuine, phone, print, wrong-key, blank")
+    mode = input("Choose experiment [1/2/3]: ").strip()
     study_id = input("Study ID [vikey-study-01]: ").strip() or "vikey-study-01"
-    condition = input("Condition [original / incubator-50C / phone-replay / print-replay]: ").strip() or "original"
-    input_type = input("Input type [genuine / wrong-key / phone-screen / paper-print / blank]: ").strip() or "genuine"
-    temperature = input("Temperature in C [leave blank if not applicable]: ").strip() or ""
-    expected = input(f"Expected pattern ID {sorted(original_map)}: ").strip()
-    if expected not in original_map:
-        raise SystemExit("Expected pattern is not available in patterns/circle.")
-    trials = int(input("Number of trials [10]: ").strip() or "10")
-    duration = float(input("Seconds per trial [5]: ").strip() or "5")
-    print("Keep camera, distance, lighting, and tag orientation consistent across a comparison.")
-    for number in range(1, trials + 1):
-        input(f"Press Enter when ready for trial {number}/{trials}...")
-        run_trial(expected, condition, input_type, temperature, duration, study_id, f"{study_id}-{number:03d}", original_map, templates)
+    print("Keep camera, distance, lighting, and tag orientation consistent within each comparison.")
+    if mode == "1":
+        run_accuracy(study_id, original_map, templates)
+    elif mode == "2":
+        run_stress(study_id, original_map, templates)
+    elif mode == "3":
+        run_security(study_id, original_map, templates)
+    else:
+        raise SystemExit("Choose 1, 2, or 3.")
     print("Completed. Results: data/experiment_attempts.csv")
 
 
