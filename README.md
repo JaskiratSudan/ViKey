@@ -58,6 +58,6 @@ to `data/experiment_attempts.csv`, including the final ACCEPT/REJECT decision, u
 event, score statistics, and timing. Registration captures are recorded in
 `data/registration_log.csv`.
 
-For normal operator use, double-click `scripts/experiment_gui.pyw`. It opens a no-console
-desktop interface for the accuracy grid, paired environmental test, and replay/security
+For normal operator use, run `scripts/experiment_gui.py` from an IDE or terminal. It opens
+a desktop interface for the accuracy grid, paired environmental test, and replay/security
 test. The `Start next trial` button makes every condition change explicit.
