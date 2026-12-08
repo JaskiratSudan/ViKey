@@ -144,9 +144,9 @@ def percentile(values, p):
 def run_trial(expected, condition, input_type, temperature, duration_s, study_id, trial_id,
               original_map, templates, *, mode, phase="", light_condition="", distance_cm="",
               replicate=1, led_mode="off", led_controller=None, stop_event=None,
-              preview_queue=None, report=None):
+              preview_queue=None, report=None, camera_index=1):
     report = report or print
-    cap = cv2.VideoCapture(0)
+    cap = cv2.VideoCapture(camera_index)
     if not cap.isOpened():
         raise RuntimeError("Cannot open webcam")
     process = psutil.Process(os.getpid())

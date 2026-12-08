@@ -212,7 +212,7 @@ while True:
         process = psutil.Process(os.getpid())
         process.cpu_percent(None)
 
-    cap = cv2.VideoCapture(0)
+    cap = cv2.VideoCapture(1)
     if not cap.isOpened():
         print("Cannot open webcam.")
         break

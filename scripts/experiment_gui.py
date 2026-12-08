@@ -119,6 +119,7 @@ class ExperimentGUI:
             self._combo_field(frame, "LED mode", ["off", "on", "auto"], "auto", 3, 0)
         self._field(frame, "LED serial port", "", 4, 0, 25)
         self._field(frame, "LED baud", "115200", 4, 2, 10)
+        self._field(frame, "Camera index", "1", 5, 0, 10)
 
     def value(self, label):
         if self.config_values:
@@ -195,7 +196,12 @@ class ExperimentGUI:
             pass
         if self.stop_event.is_set():
             return None
-        kwargs.update(stop_event=self.stop_event, preview_queue=self.preview_queue, report=self.report)
+        kwargs.update(
+            camera_index=int(self.value("Camera index") or "1"),
+            stop_event=self.stop_event,
+            preview_queue=self.preview_queue,
+            report=self.report,
+        )
         return engine.run_trial(*args, **kwargs)
 
     def _accuracy(self, study, original_map, templates, led, led_mode):

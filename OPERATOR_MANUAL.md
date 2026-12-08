@@ -28,7 +28,7 @@ Registration is successful only when the expected ROI files are saved. The regis
 
 ## 3. Choose an experiment mode
 
-For normal operation, run `scripts/experiment_gui.py` from your IDE or terminal. Select the experiment type, type or select the parameters, and use Start/Stop in the window. The camera preview and trial results appear in the same window.
+For normal operation, run `scripts/experiment_gui.py` from your IDE or terminal. Select the experiment type, type or select the parameters, and use Start/Stop in the window. The camera preview and trial results appear in the same window. Set **Camera index** to `1` to use OpenCV camera index 1 (the default); camera indices are zero-based, so change it to `0` if needed for your device.
 
 For debugging, the console version can still be run from the `scripts` directory:
 

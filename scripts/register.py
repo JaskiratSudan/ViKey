@@ -110,7 +110,7 @@ def main():
     print(f"→ Starting with pattern #{current_pat:02d}")
     print("   (Press 'c' to capture, 'n' for next pattern, 'q' to quit.)")
 
-    cap = cv2.VideoCapture(0)
+    cap = cv2.VideoCapture(1)
     if not cap.isOpened():
         print("Error: Cannot open webcam")
         return
