@@ -28,7 +28,9 @@ Registration is successful only when the expected ROI files are saved. The regis
 
 ## 3. Choose an experiment mode
 
-For normal operation, run `scripts/experiment_gui.py` from your IDE or terminal. Select the experiment type, type or select the parameters, and use Start/Stop in the window. The camera preview and trial results appear in the same window.
+For normal operation, run `scripts/experiment_gui.py` from your IDE or terminal. Select the experiment type, type or select the parameters, and use Start/Stop in the window. The camera preview and trial results appear in the same window. Set **Camera index** to `1` to use OpenCV camera index 1 (the default); camera indices are zero-based, so change it to `0` if needed for your device.
+
+To use the camera to control the doorbell light, upload `Hardware/DoorBell/DoorBell.ino` to the Arduino and connect it over USB. Select **Low-light doorbell**, enter the Arduino's serial port (for example, `COM3`), and use baud rate `115200`. Set the camera index and a mean grayscale brightness threshold from 0 to 255. The GUI sends `ON` when the camera frame's mean brightness is below the threshold and `OFF` otherwise; the sketch applies those commands to LED4 on pin 4. Press **Stop monitoring** to stop the camera and switch the LED off. Close other programs using the camera or serial port before starting.
 
 For debugging, the console version can still be run from the `scripts` directory:
 

@@ -192,7 +192,7 @@ while True:
     correct_match_scores = []
     session_id = new_session_id()
 
-    cap = cv2.VideoCapture(0)
+    cap = cv2.VideoCapture(1)
     if not cap.isOpened():
         break
 
