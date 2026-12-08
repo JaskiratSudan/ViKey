@@ -39,7 +39,7 @@ class ExperimentGUI:
         top.pack(fill="x")
         self._field(top, "Study ID", "vikey-study-01", 0, 0)
         ttk.Label(top, text="Experiment").grid(row=0, column=2, sticky="w", padx=(18, 6))
-        self.mode = ttk.Combobox(top, values=["Accuracy grid", "Environmental stress", "Security / replay"], state="readonly", width=25)
+        self.mode = ttk.Combobox(top, values=["Accuracy grid", "Environmental stress", "Security / replay", "Low-light doorbell"], state="readonly", width=25)
         self.mode.current(0)
         self.mode.grid(row=0, column=3, sticky="w")
         self.mode.bind("<<ComboboxSelected>>", lambda _: self._show_mode())
@@ -95,6 +95,12 @@ class ExperimentGUI:
         self._clear_mode()
         frame = self.mode_frame
         mode = self.mode.get()
+        if mode == "Low-light doorbell":
+            self._field(frame, "Low-light threshold (0-255)", "45", 0, 0, 10)
+            self._field(frame, "LED serial port", "", 1, 0, 25)
+            self._field(frame, "LED baud", "115200", 1, 2, 10)
+            self._field(frame, "Camera index", "1", 2, 0, 10)
+            return
         if mode in {"Accuracy grid", "Environmental stress"}:
             self._field(frame, "Pattern IDs", "10,11,13,15,16,18", 0, 0, 30)
         if mode == "Accuracy grid":
@@ -142,7 +148,12 @@ class ExperimentGUI:
         self.mode_name = self.mode.get()
         self.start_button.configure(state="disabled")
         self.stop_button.configure(state="normal")
-        self.status.configure(text="Loading templates...")
+        if self.mode_name == "Low-light doorbell":
+            self.stop_button.configure(text="Stop monitoring")
+            self.status.configure(text="Starting low-light monitor...")
+        else:
+            self.stop_button.configure(text="Stop after current trial")
+            self.status.configure(text="Loading templates...")
         threading.Thread(target=self._worker, daemon=True).start()
 
     def stop(self):
@@ -158,11 +169,32 @@ class ExperimentGUI:
     def _worker(self):
         led = None
         try:
+            mode = self.mode_name
+            if mode == "Low-light doorbell":
+                port = self.value("LED serial port")
+                if not port:
+                    raise ValueError("Enter the Arduino serial port (for example, COM3).")
+                baud = int(self.value("LED baud") or "115200")
+                threshold = float(self.value("Low-light threshold (0-255)"))
+                if not 0 <= threshold <= 255:
+                    raise ValueError("Low-light threshold must be between 0 and 255.")
+                led = engine.LEDController(port, baud, required=True)
+                self.report(f"Monitoring camera brightness; LED turns on below {threshold:g}.")
+                engine.run_low_light_monitor(
+                    camera_index=int(self.value("Camera index") or "1"),
+                    threshold=threshold,
+                    led_controller=led,
+                    stop_event=self.stop_event,
+                    preview_queue=self.preview_queue,
+                    report=self.report,
+                )
+                self.report("Low-light monitor stopped.")
+                return
+
             original_map, templates = engine.load_templates()
             if not templates:
                 raise RuntimeError(f"No templates found in {engine.TEMPLATE_DIR}")
             study = self.value("Study ID") or "vikey-study-01"
-            mode = self.mode_name
             port = self.value("LED serial port")
             baud = int(self.value("LED baud") or "115200")
             led_mode = self.value("LED mode")
@@ -184,9 +216,13 @@ class ExperimentGUI:
         except Exception as exc:
             self.report(f"ERROR: {exc}")
         finally:
-            if led is not None:
-                led.close()
-            self.log_queue.put("__DONE__")
+            try:
+                if led is not None:
+                    led.close()
+            except Exception as exc:
+                self.report(f"ERROR: could not close LED connection: {exc}")
+            finally:
+                self.log_queue.put("__DONE__")
 
     def _trial(self, *args, **kwargs):
         trial_id = args[6]
@@ -244,6 +280,7 @@ class ExperimentGUI:
                 self.running = False
                 self.start_button.configure(state="normal")
                 self.stop_button.configure(state="disabled")
+                self.stop_button.configure(text="Stop after current trial")
                 self.next_button.configure(state="disabled")
                 self.status.configure(text="Ready")
             elif message.startswith("__READY__"):

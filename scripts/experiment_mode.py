@@ -3,6 +3,7 @@
 
 import math
 import os
+import queue
 import time
 from pathlib import Path
 
@@ -47,21 +48,27 @@ LED_BRIGHTNESS_THRESHOLD = 45.0
 class LEDController:
     """Optional serial LED hook. Adapt set() if the LED uses another protocol."""
 
-    def __init__(self, port="", baud=115200):
+    def __init__(self, port="", baud=115200, required=False):
         self.available = False
         self.serial = None
         if not port:
+            if required:
+                raise ValueError("A serial port is required to control the LED.")
             return
         try:
             import serial
             self.serial = serial.Serial(port, baudrate=baud, timeout=1)
             self.available = True
+            if required:
+                time.sleep(2)
         except Exception as exc:
+            if required:
+                raise RuntimeError(f"Unable to open LED serial port {port}: {exc}") from exc
             print(f"LED unavailable ({exc}); trials will continue and log the request.")
 
     def set(self, enabled):
         if self.serial is not None:
-            self.serial.write(("ON\\n" if enabled else "OFF\\n").encode("ascii"))
+            self.serial.write(("ON\n" if enabled else "OFF\n").encode("ascii"))
 
     def close(self):
         self.set(False)
@@ -139,6 +146,55 @@ def detect_raw(desc2_list, templates):
 
 def percentile(values, p):
     return float(np.percentile(values, p)) if values else 0.0
+
+
+def _publish_preview(preview_queue, frame):
+    if preview_queue is None:
+        return
+    try:
+        preview_queue.put_nowait(frame)
+    except queue.Full:
+        try:
+            preview_queue.get_nowait()
+        except queue.Empty:
+            pass
+        try:
+            preview_queue.put_nowait(frame)
+        except queue.Full:
+            pass
+
+
+def run_low_light_monitor(camera_index, threshold, led_controller, stop_event,
+                          preview_queue=None, report=None):
+    report = report or print
+    cap = cv2.VideoCapture(camera_index)
+    if not cap.isOpened():
+        raise RuntimeError(f"Cannot open webcam at camera index {camera_index}.")
+
+    led_state = None
+    try:
+        while not stop_event.is_set():
+            ok, frame = cap.read()
+            if not ok:
+                raise RuntimeError("Camera stopped returning frames.")
+            brightness = float(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY).mean())
+            led_on = brightness < threshold
+            if led_on != led_state:
+                led_controller.set(led_on)
+                led_state = led_on
+                report(f"Mean brightness {brightness:.1f}; LED {'ON' if led_on else 'OFF'}.")
+
+            display = frame.copy()
+            cv2.putText(
+                display,
+                f"Brightness {brightness:.1f} | threshold {threshold:.1f} | LED {'ON' if led_on else 'OFF'}",
+                (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 255, 255), 2,
+            )
+            _publish_preview(preview_queue, display)
+    finally:
+        cap.release()
+        cv2.destroyAllWindows()
+        led_controller.set(False)
 
 
 def run_trial(expected, condition, input_type, temperature, duration_s, study_id, trial_id,
